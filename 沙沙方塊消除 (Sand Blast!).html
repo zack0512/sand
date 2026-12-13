@@ -1,0 +1,1081 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>沙沙方塊消除 - Sand Blast!</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@500;700;900&family=Fredoka:wght@600;700&display=swap" rel="stylesheet">
+  <style>
+    * {
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-touch-callout: none;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: radial-gradient(circle at 50% 15%, #2b4c9b 0%, #152554 55%, #0c1533 100%);
+      font-family: 'Fredoka', 'Noto Sans TC', sans-serif;
+      touch-action: none;
+    }
+
+    /* 遊戲外框光澤與立體陰影 */
+    .board-frame {
+      background: linear-gradient(180deg, #1b2f6b 0%, #101d47 100%);
+      border: 3px solid #3c5ec2;
+      box-shadow:
+        0 12px 32px rgba(0, 0, 0, 0.55),
+        inset 0 2px 6px rgba(255, 255, 255, 0.15);
+    }
+
+    .tray-slot {
+      background: rgba(13, 24, 58, 0.65);
+      border: 2px solid rgba(76, 114, 219, 0.35);
+      box-shadow: inset 0 3px 8px rgba(0, 0, 0, 0.45);
+      transition: transform 0.15s ease, border-color 0.15s ease;
+    }
+
+    .tray-slot.active-drag {
+      border-color: rgba(255, 215, 64, 0.7);
+      background: rgba(25, 45, 102, 0.5);
+    }
+
+    .btn-glossy {
+      background: linear-gradient(180deg, #4f86ff 0%, #2659d1 100%);
+      border: 2px solid #7aa6ff;
+      box-shadow: 0 4px 0 #16378a, 0 8px 16px rgba(0, 0, 0, 0.35);
+      transition: transform 0.1s ease, box-shadow 0.1s ease;
+    }
+
+    .btn-glossy:active {
+      transform: translateY(3px);
+      box-shadow: 0 1px 0 #16378a, 0 4px 8px rgba(0, 0, 0, 0.35);
+    }
+
+    .btn-gold {
+      background: linear-gradient(180deg, #ffcf33 0%, #f59e0b 100%);
+      border: 2px solid #ffe680;
+      box-shadow: 0 4px 0 #b45309, 0 8px 20px rgba(245, 158, 11, 0.45);
+      color: #3b1d02;
+      transition: transform 0.1s ease, box-shadow 0.1s ease;
+    }
+
+    .btn-gold:active {
+      transform: translateY(3px);
+      box-shadow: 0 1px 0 #b45309, 0 4px 10px rgba(245, 158, 11, 0.45);
+    }
+
+    @keyframes popBounce {
+      0% { transform: scale(0.5); opacity: 0; }
+      60% { transform: scale(1.18); opacity: 1; }
+      100% { transform: scale(1); opacity: 1; }
+    }
+
+    .combo-pop {
+      animation: popBounce 0.35s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+
+    @keyframes floatUp {
+      0% { transform: translateY(0) scale(0.9); opacity: 1; }
+      100% { transform: translateY(-48px) scale(1.15); opacity: 0; }
+    }
+
+    .floating-score {
+      position: absolute;
+      pointer-events: none;
+      font-weight: 900;
+      text-shadow: 0 3px 6px rgba(0,0,0,0.75);
+      animation: floatUp 0.9s ease-out forwards;
+      z-index: 40;
+    }
+  </style>
+</head>
+<body class="flex flex-col items-center justify-between py-2 px-3 sm:py-4">
+
+  <!-- 頂部計分板與控制列 -->
+  <header class="w-full max-w-md flex items-center justify-between gap-2 shrink-0">
+    <!-- 最高分 -->
+    <div class="flex items-center gap-2 bg-[#0e193d]/80 border border-blue-400/30 rounded-2xl px-3 py-1.5 shadow-md">
+      <span class="text-amber-400 text-lg sm:text-xl">👑</span>
+      <div class="flex flex-col leading-tight">
+        <span class="text-[10px] sm:text-xs text-blue-200/80 font-bold">最高分</span>
+        <span id="bestScoreEl" class="text-sm sm:text-base font-black text-amber-300 tracking-wide">0</span>
+      </div>
+    </div>
+
+    <!-- 當前分數 -->
+    <div class="flex flex-col items-center justify-center bg-[#0e193d]/90 border-2 border-blue-400/40 rounded-2xl px-5 py-1 shadow-lg min-w-[115px]">
+      <span class="text-[10px] sm:text-xs text-blue-200/80 font-bold">分數</span>
+      <span id="scoreEl" class="text-xl sm:text-2xl font-black text-white tracking-wider">0</span>
+    </div>
+
+    <!-- 音效與重新開始按鈕 -->
+    <div class="flex items-center gap-1.5">
+      <button id="muteBtn" aria-label="切換音效" class="btn-glossy w-9 h-9 sm:w-10 sm:h-10 rounded-xl flex items-center justify-center text-white text-base sm:text-lg">
+        🔊
+      </button>
+      <button id="restartBtn" aria-label="重新開始" class="btn-glossy w-9 h-9 sm:w-10 sm:h-10 rounded-xl flex items-center justify-center text-white text-base sm:text-lg">
+        🔄
+      </button>
+    </div>
+  </header>
+
+  <!-- 遊戲主舞台容器 -->
+  <main id="gameStage" class="relative flex-1 w-full max-w-md flex flex-col items-center justify-center my-1.5 min-h-0">
+    <!-- 連擊提示徽章 -->
+    <div id="comboBadge" class="hidden absolute top-3 z-30 pointer-events-none bg-gradient-to-r from-amber-400 via-yellow-300 to-amber-500 text-amber-950 font-black px-4 py-1 rounded-full shadow-lg border-2 border-white text-sm sm:text-base tracking-wide">
+      🔥 連擊 COMBO x2!
+    </div>
+
+    <!-- 浮動得分文字容器 -->
+    <div id="floatingLayer" class="absolute inset-0 pointer-events-none overflow-hidden z-30"></div>
+
+    <!-- 沙粒盤面畫布外框 -->
+    <div id="boardContainer" class="board-frame relative rounded-2xl p-1.5 flex items-center justify-center overflow-hidden">
+      <canvas id="boardCanvas" class="rounded-xl block"></canvas>
+    </div>
+
+    <!-- 玩法提示小字 -->
+    <p class="text-[11px] sm:text-xs text-blue-200/85 font-medium mt-1.5 text-center tracking-wide">
+      拖曳下方沙塊至盤面，同色沙粒<span class="text-amber-300 font-bold">連通左右兩側</span>即可消除！
+    </p>
+  </main>
+
+  <!-- 底部三選一沙塊托盤 -->
+  <footer class="w-full max-w-md shrink-0 pb-1">
+    <div id="trayContainer" class="grid grid-cols-3 gap-2.5 sm:gap-3 h-24 sm:h-28">
+      <div id="slot-0" class="tray-slot rounded-2xl relative flex items-center justify-center cursor-grab active:cursor-grabbing">
+        <canvas id="trayCanvas-0" class="w-full h-full pointer-events-none"></canvas>
+      </div>
+      <div id="slot-1" class="tray-slot rounded-2xl relative flex items-center justify-center cursor-grab active:cursor-grabbing">
+        <canvas id="trayCanvas-1" class="w-full h-full pointer-events-none"></canvas>
+      </div>
+      <div id="slot-2" class="tray-slot rounded-2xl relative flex items-center justify-center cursor-grab active:cursor-grabbing">
+        <canvas id="trayCanvas-2" class="w-full h-full pointer-events-none"></canvas>
+      </div>
+    </div>
+  </footer>
+
+  <!-- 拖曳中的浮動預覽畫布 (跟隨手指/滑鼠) -->
+  <canvas id="dragCanvas" class="fixed top-0 left-0 pointer-events-none z-50 hidden"></canvas>
+
+  <!-- 遊戲結束彈窗 -->
+  <div id="gameOverModal" class="hidden fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="board-frame w-full max-w-xs rounded-3xl p-6 flex flex-col items-center text-center animate-[popBounce_0.35s_ease-out]">
+      <div class="text-4xl mb-2">⏳</div>
+      <h2 class="text-2xl sm:text-3xl font-black text-white tracking-wide mb-1">遊戲結束</h2>
+      <p class="text-xs sm:text-sm text-blue-200/80 mb-5">沙粒已堆積超過警戒線！</p>
+
+      <div class="w-full bg-[#0b1433]/90 border border-blue-400/30 rounded-2xl p-4 mb-5 flex flex-col gap-2">
+        <div class="flex justify-between items-center">
+          <span class="text-sm text-blue-200 font-bold">本次分數</span>
+          <span id="finalScoreEl" class="text-2xl font-black text-white">0</span>
+        </div>
+        <div class="h-px bg-blue-400/20 w-full"></div>
+        <div class="flex justify-between items-center">
+          <span class="text-sm text-amber-300 font-bold">最高紀錄</span>
+          <span id="finalBestEl" class="text-lg font-black text-amber-300">0</span>
+        </div>
+      </div>
+
+      <button id="playAgainBtn" class="btn-gold w-full py-3 rounded-2xl font-black text-lg tracking-wider cursor-pointer">
+        再玩一次
+      </button>
+    </div>
+  </div>
+
+  <script>
+    /**
+     * 沙沙方塊消除 (Sand Blast!)
+     * 結合 Block Blast 拖曳放置與 Sandtrix 流沙細胞自動機物理引擎
+     */
+
+    // ==================== 1. 遊戲核心參數與調色盤 ====================
+    const COLS = 80;            // 沙粒網格寬度 (對應 8 個大方塊寬)
+    const ROWS = 128;           // 沙粒網格高度 (對應 12.8 個大方塊高)
+    const MACRO_SIZE = 10;      // 1 個方塊單位 = 10x10 顆細沙粒
+    const DANGER_ROW = 22;      // 頂部警戒線高度 (超過此線且沙粒靜止則遊戲結束)
+
+    // 經典 Block Blast 鮮豔寶石色系（每色具備明暗漸層，讓每顆沙粒呈現立體質感）
+    const PALETTE = [
+      null, // 0 代表空格
+      {
+        name: 'ruby',
+        base: '#ff3b4e',
+        shades: ['#ff2a3f', '#ff4d5e', '#e61e32', '#ff6b7a'],
+        glow: '#ffb3ba'
+      },
+      {
+        name: 'amber',
+        base: '#ffb800',
+        shades: ['#ffaa00', '#ffc61a', '#e69900', '#ffd659'],
+        glow: '#fff0b3'
+      },
+      {
+        name: 'emerald',
+        base: '#1ed760',
+        shades: ['#18c254', '#2ee66f', '#12a345', '#63f295'],
+        glow: '#c2ffda'
+      },
+      {
+        name: 'sapphire',
+        base: '#2b8aff',
+        shades: ['#1a7aff', '#479bff', '#0f62d6', '#75b5ff'],
+        glow: '#cce3ff'
+      },
+      {
+        name: 'amethyst',
+        base: '#b84dff',
+        shades: ['#a833ff', '#c76bff', '#8f1fe0', '#d999ff'],
+        glow: '#f0d6ff'
+      }
+    ];
+
+    // 多聯方塊形狀庫 (以 MACRO_SIZE 為單位的 2D 矩陣)
+    const SHAPES = [
+      [[1, 1], [1, 1]],                         // 2x2 正方形
+      [[1, 1, 1]],                              // 1x3 橫條
+      [[1], [1], [1]],                          // 3x1 直條
+      [[1, 1, 1, 1]],                           // 1x4 長橫條
+      [[1], [1], [1], [1]],                     // 4x1 長直條
+      [[1, 0], [1, 0], [1, 1]],                 // L 型
+      [[0, 1], [0, 1], [1, 1]],                 // 反 L 型
+      [[1, 1, 1], [0, 1, 0]],                   // T 型
+      [[0, 1, 0], [1, 1, 1]],                   // 倒 T 型
+      [[1, 1, 0], [0, 1, 1]],                   // Z 型
+      [[0, 1, 1], [1, 1, 0]],                   // S 型
+      [[1, 1], [1, 0]],                         // 小轉角
+      [[1, 1], [0, 1]],                         // 小轉角 2
+      [[1, 1]],                                 // 1x2 雙格
+      [[1], [1]],                               // 2x1 雙格
+      [[1, 1, 1], [1, 1, 1], [1, 1, 1]]         // 3x3 大方塊 (低機率出現)
+    ];
+
+    // ==================== 2. 遊戲狀態變數 ====================
+    // 網格儲存格式：0 為空；非 0 為 (colorId << 4) | shadeIndex
+    let grid = new Uint8Array(COLS * ROWS);
+    // 標記正在閃爍消除的格子 (倒數計時幀數)
+    let clearingMask = new Uint8Array(COLS * ROWS);
+    let clearingTimer = 0;
+    let pendingClearCount = 0;
+    let pendingClearColor = 1;
+
+    let trayPieces = [null, null, null];
+    let score = 0;
+    let bestScore = parseInt(localStorage.getItem('sandBlastBestScore') || '0', 10);
+    let comboCount = 0;
+    let isGameOver = false;
+    let dangerFrames = 0; // 沙粒觸及警戒線的持續幀數
+
+    // 視覺特效粒子 (消除時的閃耀星塵)
+    let particles = [];
+
+    // 拖曳互動狀態
+    let draggingIndex = -1;
+    let dragPointerX = 0;
+    let dragPointerY = 0;
+    let hoverGridCol = -1;
+    let hoverGridRow = -1;
+    let canDropHere = false;
+
+    // 畫布與尺寸快取
+    const boardCanvas = document.getElementById('boardCanvas');
+    const boardCtx = boardCanvas.getContext('2d');
+    const dragCanvas = document.getElementById('dragCanvas');
+    const dragCtx = dragCanvas.getContext('2d');
+    let cellPixelSize = 4; // 單顆沙粒在螢幕上的像素大小
+
+    // ==================== 3. Web Audio 合成音效引擎 ====================
+    class SoundFX {
+      constructor() {
+        this.ctx = null;
+        this.muted = false;
+      }
+
+      init() {
+        if (!this.ctx) {
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          if (AudioCtx) this.ctx = new AudioCtx();
+        }
+        if (this.ctx && this.ctx.state === 'suspended') {
+          this.ctx.resume();
+        }
+      }
+
+      toggleMute() {
+        this.muted = !this.muted;
+        return this.muted;
+      }
+
+      // 抓起方塊的清脆氣泡音
+      playPick() {
+        if (this.muted) return;
+        this.init();
+        if (!this.ctx) return;
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(340, now);
+        osc.frequency.exponentialRampToValueAtTime(560, now + 0.08);
+        gain.gain.setValueAtTime(0.15, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.09);
+      }
+
+      // 放下沙塊時的「沙沙」白噪音摩擦聲
+      playSandDrop() {
+        if (this.muted) return;
+        this.init();
+        if (!this.ctx) return;
+        const now = this.ctx.currentTime;
+        const duration = 0.22;
+        const bufferSize = Math.floor(this.ctx.sampleRate * duration);
+        const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
+        const data = buffer.getChannelData(0);
+        for (let i = 0; i < bufferSize; i++) {
+          data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufferSize * 0.45));
+        }
+
+        const noise = this.ctx.createBufferSource();
+        noise.buffer = buffer;
+
+        const filter = this.ctx.createBiquadFilter();
+        filter.type = 'bandpass';
+        filter.frequency.setValueAtTime(1400, now);
+        filter.Q.value = 1.8;
+
+        const gain = this.ctx.createGain();
+        gain.gain.setValueAtTime(0.24, now);
+        gain.gain.exponentialRampToValueAtTime(0.01, now + duration);
+
+        noise.connect(filter);
+        filter.connect(gain);
+        gain.connect(this.ctx.destination);
+        noise.start(now);
+      }
+
+      // 連通消除時的和弦閃耀音效 (隨連擊提高音調)
+      playClear(combo = 1) {
+        if (this.muted) return;
+        this.init();
+        if (!this.ctx) return;
+        const now = this.ctx.currentTime;
+        const pitchShift = Math.min(combo - 1, 6) * 55;
+        const notes = [523.25 + pitchShift, 659.25 + pitchShift, 783.99 + pitchShift, 1046.5 + pitchShift];
+
+        notes.forEach((freq, idx) => {
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = 'triangle';
+          const start = now + idx * 0.045;
+          osc.frequency.setValueAtTime(freq, start);
+          gain.gain.setValueAtTime(0.18, start);
+          gain.gain.exponentialRampToValueAtTime(0.001, start + 0.32);
+          osc.connect(gain);
+          gain.connect(this.ctx.destination);
+          osc.start(start);
+          osc.stop(start + 0.34);
+        });
+      }
+
+      // 遊戲結束音效
+      playGameOver() {
+        if (this.muted) return;
+        this.init();
+        if (!this.ctx) return;
+        const now = this.ctx.currentTime;
+        const freqs = [392, 349.23, 311.13, 261.63];
+        freqs.forEach((f, idx) => {
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = 'sawtooth';
+          const start = now + idx * 0.14;
+          osc.frequency.setValueAtTime(f, start);
+          gain.gain.setValueAtTime(0.1, start);
+          gain.gain.exponentialRampToValueAtTime(0.001, start + 0.25);
+          osc.connect(gain);
+          gain.connect(this.ctx.destination);
+          osc.start(start);
+          osc.stop(start + 0.26);
+        });
+      }
+    }
+
+    const sfx = new SoundFX();
+
+    // ==================== 4. 響應式畫布尺寸計算 ====================
+    function resizeCanvases() {
+      const stage = document.getElementById('gameStage');
+      const stageRect = stage.getBoundingClientRect();
+      // 保留提示文字空間
+      const availHeight = Math.max(240, stageRect.height - 34);
+      const availWidth = Math.max(180, stageRect.width - 16);
+
+      // 計算每顆沙粒的最大整數像素尺寸，保持畫面清晰銳利
+      const sizeByH = Math.floor(availHeight / ROWS);
+      const sizeByW = Math.floor(availWidth / COLS);
+      cellPixelSize = Math.max(2, Math.min(sizeByH, sizeByW));
+
+      boardCanvas.width = COLS * cellPixelSize;
+      boardCanvas.height = ROWS * cellPixelSize;
+
+      // 重新繪製底部三個托盤畫布
+      for (let i = 0; i < 3; i++) {
+        renderTraySlot(i);
+      }
+    }
+
+    window.addEventListener('resize', resizeCanvases);
+
+    // ==================== 5. 方塊生成與托盤渲染 ====================
+    function createRandomPiece() {
+      // 權重抽取形狀（3x3 大方塊機率較低，維持良好節奏）
+      let shapeIdx = Math.floor(Math.random() * SHAPES.length);
+      if (shapeIdx === SHAPES.length - 1 && Math.random() < 0.65) {
+        shapeIdx = Math.floor(Math.random() * (SHAPES.length - 1));
+      }
+      const matrix = SHAPES[shapeIdx];
+      // 使用 4 種主要顏色讓連通消除更爽快，偶爾加入第 5 色增加變化
+      const activeColors = score > 1500 ? 5 : 4;
+      const colorId = 1 + Math.floor(Math.random() * activeColors);
+
+      // 預先為該方塊生成細膩的沙粒紋理圖樣 (每格 10x10 沙粒)
+      const h = matrix.length * MACRO_SIZE;
+      const w = matrix[0].length * MACRO_SIZE;
+      const grainPattern = new Uint8Array(w * h);
+
+      for (let mr = 0; mr < matrix.length; mr++) {
+        for (let mc = 0; mc < matrix[0].length; mc++) {
+          if (!matrix[mr][mc]) continue;
+          for (let dy = 0; dy < MACRO_SIZE; dy++) {
+            for (let dx = 0; dx < MACRO_SIZE; dx++) {
+              // 邊緣加上一點微亮高光，讓未放下的方塊看起來像精緻的沙雕積木
+              let shade = Math.floor(Math.random() * 4);
+              if (dy === 0 || dx === 0) shade = 1;
+              if (dy === MACRO_SIZE - 1 || dx === MACRO_SIZE - 1) shade = 2;
+              const gx = mc * MACRO_SIZE + dx;
+              const gy = mr * MACRO_SIZE + dy;
+              grainPattern[gy * w + gx] = (colorId << 4) | shade;
+            }
+          }
+        }
+      }
+
+      return {
+        matrix,
+        colorId,
+        grainW: w,
+        grainH: h,
+        grainPattern
+      };
+    }
+
+    function refillTrayIfNeeded() {
+      if (trayPieces.every(p => p === null)) {
+        for (let i = 0; i < 3; i++) {
+          trayPieces[i] = createRandomPiece();
+          renderTraySlot(i);
+        }
+      }
+    }
+
+    function renderTraySlot(index) {
+      const slotEl = document.getElementById(`slot-${index}`);
+      const canvas = document.getElementById(`trayCanvas-${index}`);
+      const rect = slotEl.getBoundingClientRect();
+      const dpr = window.devicePixelRatio || 1;
+      canvas.width = Math.max(1, Math.floor(rect.width * dpr));
+      canvas.height = Math.max(1, Math.floor(rect.height * dpr));
+
+      const ctx = canvas.getContext('2d');
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      const piece = trayPieces[index];
+      // 如果該格為空，或正在被拖曳中，則不在托盤中顯示
+      if (!piece || draggingIndex === index) return;
+
+      const maxDim = Math.max(piece.grainW, piece.grainH, 32);
+      const scale = Math.min((canvas.width * 0.72) / maxDim, (canvas.height * 0.72) / maxDim);
+      const drawW = piece.grainW * scale;
+      const drawH = piece.grainH * scale;
+      const offsetX = (canvas.width - drawW) / 2;
+      const offsetY = (canvas.height - drawH) / 2;
+
+      drawPieceGrains(ctx, piece, offsetX, offsetY, scale, 1.0);
+    }
+
+    // 繪製沙塊（用於托盤與拖曳時的浮動方塊）
+    function drawPieceGrains(ctx, piece, offsetX, offsetY, grainSize, alpha = 1.0) {
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      const palette = PALETTE[piece.colorId];
+
+      for (let y = 0; y < piece.grainH; y++) {
+        for (let x = 0; x < piece.grainW; x++) {
+          const val = piece.grainPattern[y * piece.grainW + x];
+          if (!val) continue;
+          const shade = val & 0x0f;
+          ctx.fillStyle = palette.shades[shade];
+          ctx.fillRect(
+            Math.floor(offsetX + x * grainSize),
+            Math.floor(offsetY + y * grainSize),
+            Math.ceil(grainSize),
+            Math.ceil(grainSize)
+          );
+        }
+      }
+      ctx.restore();
+    }
+
+    // ==================== 6. 流沙細胞自動機物理模擬 ====================
+    function updateSandPhysics() {
+      // 若正在播放消除閃光動畫，暫停下落讓玩家看清消除路徑
+      if (clearingTimer > 0) {
+        clearingTimer--;
+        if (clearingTimer === 0) {
+          executeClearCluster();
+        }
+        return false; // 尚未進入靜止檢查
+      }
+
+      let moved = false;
+      // 由下往上掃描，避免單幀內同一顆沙粒連續瞬移到底部
+      for (let r = ROWS - 2; r >= 0; r--) {
+        // 左右交替掃描方向，避免流沙永遠偏向同一側
+        const leftToRight = ((r + Math.floor(performance.now() / 16)) & 1) === 0;
+        for (let i = 0; i < COLS; i++) {
+          const c = leftToRight ? i : (COLS - 1 - i);
+          const idx = r * COLS + c;
+          const val = grid[idx];
+          if (val === 0) continue;
+
+          const belowIdx = (r + 1) * COLS + c;
+          // 1. 正下方為空 -> 垂直落下
+          if (grid[belowIdx] === 0) {
+            grid[belowIdx] = val;
+            grid[idx] = 0;
+            moved = true;
+          } else {
+            // 2. 正下方受阻 -> 隨機嘗試向左下或右下斜滑
+            const dir = Math.random() < 0.5 ? -1 : 1;
+            const c1 = c + dir;
+            const c2 = c - dir;
+
+            if (c1 >= 0 && c1 < COLS && grid[(r + 1) * COLS + c1] === 0) {
+              grid[(r + 1) * COLS + c1] = val;
+              grid[idx] = 0;
+              moved = true;
+            } else if (c2 >= 0 && c2 < COLS && grid[(r + 1) * COLS + c2] === 0) {
+              grid[(r + 1) * COLS + c2] = val;
+              grid[idx] = 0;
+              moved = true;
+            }
+          }
+        }
+      }
+
+      return moved;
+    }
+
+    // ==================== 7. 左右連通檢測 (BFS Flood Fill) ====================
+    function checkLeftToRightConnection() {
+      if (clearingTimer > 0) return;
+
+      const visited = new Uint8Array(COLS * ROWS);
+      const queue = new Int32Array(COLS * ROWS);
+
+      // 從最左側 (col = 0) 尋找所有未訪問的沙粒作為起點
+      for (let startR = 0; startR < ROWS; startR++) {
+        const startIdx = startR * COLS;
+        const startVal = grid[startIdx];
+        if (startVal === 0 || visited[startIdx]) continue;
+
+        const targetColor = startVal >> 4;
+        let head = 0;
+        let tail = 0;
+        let touchesRightWall = false;
+
+        queue[tail++] = startIdx;
+        visited[startIdx] = 1;
+
+        while (head < tail) {
+          const curr = queue[head++];
+          const cr = Math.floor(curr / COLS);
+          const cc = curr % COLS;
+
+          if (cc === COLS - 1) {
+            touchesRightWall = true;
+          }
+
+          // 8 方向連通搜尋，讓斜向接觸的同色沙粒也能自然連成橋樑
+          for (let dr = -1; dr <= 1; dr++) {
+            const nr = cr + dr;
+            if (nr < 0 || nr >= ROWS) continue;
+            for (let dc = -1; dc <= 1; dc++) {
+              if (dr === 0 && dc === 0) continue;
+              const nc = cc + dc;
+              if (nc < 0 || nc >= COLS) continue;
+
+              const nIdx = nr * COLS + nc;
+              if (!visited[nIdx]) {
+                const nVal = grid[nIdx];
+                if (nVal !== 0 && (nVal >> 4) === targetColor) {
+                  visited[nIdx] = 1;
+                  queue[tail++] = nIdx;
+                }
+              }
+            }
+          }
+        }
+
+        // 若該同色連通區塊同時接觸左壁與右壁 -> 觸發消除！
+        if (touchesRightWall && tail > 0) {
+          clearingMask.fill(0);
+          for (let k = 0; k < tail; k++) {
+            clearingMask[queue[k]] = 1;
+          }
+          pendingClearCount = tail;
+          pendingClearColor = targetColor;
+          clearingTimer = 14; // 閃耀 14 幀後正式消除
+
+          comboCount++;
+          sfx.playClear(comboCount);
+          updateComboUI();
+          return; // 一次處理一個連通色塊，後續上方沙粒落下後可觸發連擊！
+        }
+      }
+    }
+
+    // 正式移除閃爍完畢的沙粒並計算分數與粒子特效
+    function executeClearCluster() {
+      const palette = PALETTE[pendingClearColor];
+      let sumX = 0;
+      let sumY = 0;
+      let count = 0;
+
+      for (let i = 0; i < COLS * ROWS; i++) {
+        if (clearingMask[i]) {
+          grid[i] = 0;
+          clearingMask[i] = 0;
+          const r = Math.floor(i / COLS);
+          const c = i % COLS;
+          sumX += c;
+          sumY += r;
+          count++;
+
+          // 隨機生成閃耀星塵粒子
+          if (Math.random() < 0.08) {
+            particles.push({
+              x: (c + 0.5) * cellPixelSize,
+              y: (r + 0.5) * cellPixelSize,
+              vx: (Math.random() - 0.5) * 3.5,
+              vy: (Math.random() - 0.8) * 3.5,
+              life: 1.0,
+              color: Math.random() < 0.5 ? '#ffffff' : palette.glow,
+              size: Math.max(2, cellPixelSize * 0.9)
+            });
+          }
+        }
+      }
+
+      if (count > 0) {
+        // 基礎分 + 連擊加成
+        const gained = Math.round((count / 10) * 15 * comboCount);
+        addScore(gained);
+
+        const avgX = (sumX / count) * cellPixelSize;
+        const avgY = (sumY / count) * cellPixelSize;
+        spawnFloatingScore(`+${gained}`, avgX, avgY, comboCount > 1 ? '#fde047' : '#ffffff');
+      }
+    }
+
+    // ==================== 8. 分數與警戒線判定 ====================
+    function addScore(points) {
+      score += points;
+      document.getElementById('scoreEl').textContent = score.toLocaleString();
+      if (score > bestScore) {
+        bestScore = score;
+        localStorage.setItem('sandBlastBestScore', String(bestScore));
+        document.getElementById('bestScoreEl').textContent = bestScore.toLocaleString();
+      }
+    }
+
+    function updateComboUI() {
+      const badge = document.getElementById('comboBadge');
+      if (comboCount > 1) {
+        badge.textContent = `🔥 連擊 COMBO x${comboCount}!`;
+        badge.classList.remove('hidden');
+        badge.classList.remove('combo-pop');
+        void badge.offsetWidth; // 觸發重繪以重播動畫
+        badge.classList.add('combo-pop');
+      } else {
+        badge.classList.add('hidden');
+      }
+    }
+
+    function spawnFloatingScore(text, x, y, color) {
+      const layer = document.getElementById('floatingLayer');
+      const boardRect = boardCanvas.getBoundingClientRect();
+      const stageRect = document.getElementById('gameStage').getBoundingClientRect();
+
+      const el = document.createElement('div');
+      el.className = 'floating-score text-lg sm:text-xl';
+      el.style.color = color;
+      el.style.left = `${(boardRect.left - stageRect.left) + Math.min(Math.max(x, 24), boardRect.width - 60)}px`;
+      el.style.top = `${(boardRect.top - stageRect.top) + Math.max(y, 20)}px`;
+      el.textContent = text;
+
+      layer.appendChild(el);
+      setTimeout(() => el.remove(), 900);
+    }
+
+    function checkDangerAndGameOver(sandIsMoving) {
+      if (isGameOver || clearingTimer > 0) return;
+
+      // 檢查警戒線上方是否有已靜止的沙粒
+      let crossedDanger = false;
+      for (let r = 0; r < DANGER_ROW; r++) {
+        for (let c = 0; c < COLS; c++) {
+          if (grid[r * COLS + c] !== 0) {
+            crossedDanger = true;
+            break;
+          }
+        }
+        if (crossedDanger) break;
+      }
+
+      if (crossedDanger && !sandIsMoving) {
+        dangerFrames++;
+        // 若沙粒在警戒線上方靜止超過約 0.6 秒，判定遊戲結束
+        if (dangerFrames > 36) {
+          triggerGameOver();
+        }
+      } else {
+        dangerFrames = 0;
+      }
+    }
+
+    function triggerGameOver() {
+      isGameOver = true;
+      sfx.playGameOver();
+      document.getElementById('finalScoreEl').textContent = score.toLocaleString();
+      document.getElementById('finalBestEl').textContent = bestScore.toLocaleString();
+      document.getElementById('gameOverModal').classList.remove('hidden');
+    }
+
+    // ==================== 9. 拖曳放置系統 (支援滑鼠與觸控) ====================
+    function setupDragControls() {
+      for (let i = 0; i < 3; i++) {
+        const slot = document.getElementById(`slot-${i}`);
+
+        const onStart = (clientX, clientY, isTouch) => {
+          if (isGameOver || !trayPieces[i]) return;
+          sfx.init();
+          sfx.playPick();
+
+          draggingIndex = i;
+          slot.classList.add('active-drag');
+          renderTraySlot(i); // 隱藏托盤內的原方塊
+
+          // 手指觸控時將方塊往上偏移 65px，避免手指遮擋視線
+          const offsetY = isTouch ? -68 : -20;
+          dragPointerX = clientX;
+          dragPointerY = clientY + offsetY;
+          updateDragVisuals();
+        };
+
+        slot.addEventListener('mousedown', (e) => {
+          e.preventDefault();
+          onStart(e.clientX, e.clientY, false);
+        });
+
+        slot.addEventListener('touchstart', (e) => {
+          e.preventDefault();
+          const touch = e.touches[0];
+          onStart(touch.clientX, touch.clientY, true);
+        }, { passive: false });
+      }
+
+      const onMove = (clientX, clientY, isTouch) => {
+        if (draggingIndex === -1) return;
+        const offsetY = isTouch ? -68 : -20;
+        dragPointerX = clientX;
+        dragPointerY = clientY + offsetY;
+        updateDragVisuals();
+      };
+
+      const onEnd = () => {
+        if (draggingIndex === -1) return;
+        const idx = draggingIndex;
+        const slot = document.getElementById(`slot-${idx}`);
+        slot.classList.remove('active-drag');
+
+        if (canDropHere && trayPieces[idx]) {
+          dropPieceOntoBoard(trayPieces[idx], hoverGridCol, hoverGridRow);
+          trayPieces[idx] = null;
+          // 每次成功放置新方塊時重置連擊計數 (若該次放置觸發消除會再累加)
+          comboCount = 0;
+          updateComboUI();
+          refillTrayIfNeeded();
+        }
+
+        draggingIndex = -1;
+        hoverGridCol = -1;
+        hoverGridRow = -1;
+        canDropHere = false;
+        dragCanvas.classList.add('hidden');
+        renderTraySlot(idx);
+      };
+
+      window.addEventListener('mousemove', (e) => onMove(e.clientX, e.clientY, false));
+      window.addEventListener('touchmove', (e) => {
+        if (draggingIndex !== -1) {
+          e.preventDefault();
+          const touch = e.touches[0];
+          onMove(touch.clientX, touch.clientY, true);
+        }
+      }, { passive: false });
+
+      window.addEventListener('mouseup', onEnd);
+      window.addEventListener('touchend', onEnd);
+      window.addEventListener('touchcancel', onEnd);
+    }
+
+    function updateDragVisuals() {
+      const piece = trayPieces[draggingIndex];
+      if (!piece) return;
+
+      // 1. 計算浮動方塊相對於盤面的網格座標
+      const boardRect = boardCanvas.getBoundingClientRect();
+      const piecePixelW = piece.grainW * cellPixelSize;
+      const piecePixelH = piece.grainH * cellPixelSize;
+
+      const topLeftX = dragPointerX - piecePixelW / 2;
+      const topLeftY = dragPointerY - piecePixelH / 2;
+
+      const col = Math.round((topLeftX - boardRect.left) / cellPixelSize);
+      const row = Math.round((topLeftY - boardRect.top) / cellPixelSize);
+
+      hoverGridCol = col;
+      hoverGridRow = row;
+      canDropHere = checkCanPlace(piece, col, row);
+
+      // 2. 繪製跟隨指標的半透明浮動方塊（若已對準盤面可放置區，則隱藏浮動方塊改用盤面幽靈預覽）
+      dragCanvas.classList.remove('hidden');
+      dragCanvas.width = piecePixelW;
+      dragCanvas.height = piecePixelH;
+      dragCanvas.style.transform = `translate(${topLeftX}px, ${topLeftY}px)`;
+
+      dragCtx.clearRect(0, 0, dragCanvas.width, dragCanvas.height);
+      if (!canDropHere) {
+        drawPieceGrains(dragCtx, piece, 0, 0, cellPixelSize, 0.88);
+      }
+    }
+
+    // 檢查該位置是否完全在邊界內且未與現有沙粒重疊
+    function checkCanPlace(piece, startCol, startRow) {
+      if (startCol < 0 || startRow < 0) return false;
+      if (startCol + piece.grainW > COLS || startRow + piece.grainH > ROWS) return false;
+
+      for (let y = 0; y < piece.grainH; y++) {
+        for (let x = 0; x < piece.grainW; x++) {
+          if (piece.grainPattern[y * piece.grainW + x] !== 0) {
+            const targetIdx = (startRow + y) * COLS + (startCol + x);
+            if (grid[targetIdx] !== 0) {
+              return false;
+            }
+          }
+        }
+      }
+      return true;
+    }
+
+    // 將方塊轉化為沙粒寫入網格
+    function dropPieceOntoBoard(piece, startCol, startRow) {
+      let placedGrains = 0;
+      for (let y = 0; y < piece.grainH; y++) {
+        for (let x = 0; x < piece.grainW; x++) {
+          const val = piece.grainPattern[y * piece.grainW + x];
+          if (val !== 0) {
+            // 賦予每顆沙粒隨機微調色階，使其立刻融入流沙質感
+            const colorId = val >> 4;
+            const randomShade = Math.floor(Math.random() * 4);
+            grid[(startRow + y) * COLS + (startCol + x)] = (colorId << 4) | randomShade;
+            placedGrains++;
+          }
+        }
+      }
+      sfx.playSandDrop();
+      // 放置方塊給予基礎放置分
+      addScore(Math.round(placedGrains / 10));
+    }
+
+    // ==================== 10. 主畫面渲染迴圈 ====================
+    function renderBoard() {
+      const w = boardCanvas.width;
+      const h = boardCanvas.height;
+
+      // 1. 盤面深邃夜藍背景與柔和格線
+      boardCtx.fillStyle = '#0b1433';
+      boardCtx.fillRect(0, 0, w, h);
+
+      boardCtx.strokeStyle = 'rgba(59, 102, 219, 0.14)';
+      boardCtx.lineWidth = 1;
+      const macroPixel = MACRO_SIZE * cellPixelSize;
+      boardCtx.beginPath();
+      for (let x = macroPixel; x < w; x += macroPixel) {
+        boardCtx.moveTo(x, 0);
+        boardCtx.lineTo(x, h);
+      }
+      for (let y = macroPixel; y < h; y += macroPixel) {
+        boardCtx.moveTo(0, y);
+        boardCtx.lineTo(w, y);
+      }
+      boardCtx.stroke();
+
+      // 2. 繪製頂部紅色虛線警戒線
+      const dangerY = DANGER_ROW * cellPixelSize;
+      boardCtx.save();
+      boardCtx.strokeStyle = dangerFrames > 0 ? 'rgba(255, 75, 92, 0.95)' : 'rgba(255, 99, 115, 0.45)';
+      boardCtx.lineWidth = 2;
+      boardCtx.setLineDash([6, 6]);
+      boardCtx.beginPath();
+      boardCtx.moveTo(0, dangerY);
+      boardCtx.lineTo(w, dangerY);
+      boardCtx.stroke();
+      boardCtx.restore();
+
+      // 3. 繪製拖曳時的盤面幽靈落點預覽 (Shadow Ghost)
+      if (draggingIndex !== -1 && canDropHere && trayPieces[draggingIndex]) {
+        const piece = trayPieces[draggingIndex];
+        drawPieceGrains(
+          boardCtx,
+          piece,
+          hoverGridCol * cellPixelSize,
+          hoverGridRow * cellPixelSize,
+          cellPixelSize,
+          0.42
+        );
+
+        // 繪製外框亮線輔助對齊
+        boardCtx.strokeStyle = 'rgba(255, 255, 255, 0.65)';
+        boardCtx.lineWidth = 1.5;
+        boardCtx.strokeRect(
+          hoverGridCol * cellPixelSize,
+          hoverGridRow * cellPixelSize,
+          piece.grainW * cellPixelSize,
+          piece.grainH * cellPixelSize
+        );
+      }
+
+      // 4. 繪製所有沙粒與消除閃爍效果
+      const flashWhite = clearingTimer > 0 && (Math.floor(clearingTimer / 2) % 2 === 0);
+
+      for (let r = 0; r < ROWS; r++) {
+        const py = r * cellPixelSize;
+        for (let c = 0; c < COLS; c++) {
+          const idx = r * COLS + c;
+          const val = grid[idx];
+          if (val === 0) continue;
+
+          if (clearingMask[idx]) {
+            boardCtx.fillStyle = flashWhite ? '#ffffff' : '#fde047';
+          } else {
+            const colorId = val >> 4;
+            const shade = val & 0x0f;
+            boardCtx.fillStyle = PALETTE[colorId].shades[shade];
+          }
+          boardCtx.fillRect(c * cellPixelSize, py, cellPixelSize, cellPixelSize);
+        }
+      }
+
+      // 5. 更新並繪製消除星塵粒子
+      for (let i = particles.length - 1; i >= 0; i--) {
+        const p = particles[i];
+        p.x += p.vx;
+        p.y += p.vy;
+        p.vy += 0.12; // 微重力
+        p.life -= 0.035;
+
+        if (p.life <= 0) {
+          particles.splice(i, 1);
+          continue;
+        }
+
+        boardCtx.save();
+        boardCtx.globalAlpha = p.life;
+        boardCtx.fillStyle = p.color;
+        boardCtx.fillRect(p.x, p.y, p.size, p.size);
+        boardCtx.restore();
+      }
+    }
+
+    function gameLoop() {
+      if (!isGameOver) {
+        // 每幀執行 2 次流沙物理步進，讓沙粒滑落更流暢且具 ASMR 爽感
+        const moved1 = updateSandPhysics();
+        const moved2 = updateSandPhysics();
+        const anyMoved = moved1 || moved2;
+
+        checkLeftToRightConnection();
+        checkDangerAndGameOver(anyMoved);
+      }
+
+      renderBoard();
+      requestAnimationFrame(gameLoop);
+    }
+
+    // ==================== 11. 初始化與按鈕事件 ====================
+    function resetGame() {
+      grid.fill(0);
+      clearingMask.fill(0);
+      clearingTimer = 0;
+      particles = [];
+      score = 0;
+      comboCount = 0;
+      dangerFrames = 0;
+      isGameOver = false;
+
+      document.getElementById('scoreEl').textContent = '0';
+      document.getElementById('bestScoreEl').textContent = bestScore.toLocaleString();
+      document.getElementById('comboBadge').classList.add('hidden');
+      document.getElementById('gameOverModal').classList.add('hidden');
+
+      trayPieces = [null, null, null];
+      refillTrayIfNeeded();
+      resizeCanvases();
+    }
+
+    document.getElementById('muteBtn').addEventListener('click', (e) => {
+      const muted = sfx.toggleMute();
+      e.currentTarget.textContent = muted ? '🔇' : '🔊';
+    });
+
+    document.getElementById('restartBtn').addEventListener('click', () => {
+      sfx.playPick();
+      resetGame();
+    });
+
+    document.getElementById('playAgainBtn').addEventListener('click', () => {
+      sfx.playPick();
+      resetGame();
+    });
+
+    window.onload = () => {
+      setupDragControls();
+      resetGame();
+      requestAnimationFrame(gameLoop);
+    };
+  </script>
+</body>
+</html>
